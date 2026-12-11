@@ -4,12 +4,18 @@ import SwiftData
 struct WorkoutDashboardView: View {
     @Query(sort: \DailySessionModel.dayNumber) var sessions: [DailySessionModel]
     @Query private var profiles: [UserProfile]
+    @Query private var plans: [WorkoutPlan]
     @Environment(\.modelContext) private var modelContext
 
     @State private var isGenerating = false
     @State private var showingErrorAlert = false
     @State private var errorMessage = ""
     @State private var selectedExercise: ExerciseModel? = nil
+    @State private var showRegenerateConfirm = false
+
+    private var isPlanFinished: Bool {
+        !sessions.isEmpty && sessions.allSatisfy { $0.isCompleted }
+    }
 
     private var profile: UserProfile? { profiles.first }
 
@@ -33,12 +39,29 @@ struct WorkoutDashboardView: View {
                 if sessions.isEmpty {
                     emptyPlanView
                 } else {
+                    if isPlanFinished { finishedBanner }
                     sessionListView
                 }
             }
             .padding(.top, 8)
         }
         .navigationTitle("Mitchie 7Days")
+        .toolbar {
+            if !sessions.isEmpty {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: { showRegenerateConfirm = true }) {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(isGenerating)
+                }
+            }
+        }
+        .confirmationDialog("プランを作り直す？", isPresented: $showRegenerateConfirm, titleVisibility: .visible) {
+            Button("作り直す", role: .destructive) { generate7DayPlan(goal: goal, level: level) }
+            Button("キャンセル", role: .cancel) { }
+        } message: {
+            Text("今のプランと進捗は消えて、新しい7日間プランになるぜ。（連続記録・累計は残る）")
+        }
         .onAppear {
             updateSessionAvailability()
         }
@@ -104,6 +127,35 @@ struct WorkoutDashboardView: View {
         }
     }
 
+    // MARK: - プラン完走バナー
+    private var finishedBanner: some View {
+        VStack(spacing: 12) {
+            Text("🎉 7日間プラン完走！")
+                .font(.headline)
+            if isGenerating {
+                ProgressView()
+            } else {
+                Button(action: { generate7DayPlan(goal: goal, level: level) }) {
+                    HStack {
+                        Image(systemName: "sparkles")
+                        Text("新しい7日間プランを作る！")
+                            .font(.subheadline).bold()
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(goal.themeColor)
+                    .cornerRadius(12)
+                }
+            }
+        }
+        .padding()
+        .background(Color.white)
+        .cornerRadius(14)
+        .shadow(color: .black.opacity(0.05), radius: 5)
+        .padding(.horizontal)
+    }
+
     // MARK: - セッションリスト
     private var sessionListView: some View {
         VStack(spacing: 12) {
@@ -130,6 +182,8 @@ struct WorkoutDashboardView: View {
                     level: level
                 )
                 await MainActor.run {
+                    // 生成成功後に旧プランを削除（失敗時は旧プランを残す）
+                    resetPlan()
                     let plan = WorkoutPlan(goal: goal.rawValue, level: level)
                     modelContext.insert(plan)
 
@@ -169,7 +223,11 @@ struct WorkoutDashboardView: View {
     }
 
     private func resetPlan() {
-        try? modelContext.delete(model: DailySessionModel.self)
+        // セッション（種目はカスケード削除）→ プランの順に消す
+        for session in sessions { modelContext.delete(session) }
+        try? modelContext.save()
+        for plan in plans { modelContext.delete(plan) }
+        try? modelContext.save()
     }
 
     private func updateSessionAvailability() {

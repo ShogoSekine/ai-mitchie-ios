@@ -8,6 +8,7 @@ struct HomeView: View {
 
     @State private var showFollowup = false
     @State private var showProfile = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var profile: UserProfile? { profiles.first }
 
@@ -75,6 +76,9 @@ struct HomeView: View {
         checkFollowup()
         updateSessionAvailability()
     }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { updateSessionAvailability() }
+        }
         .sheet(isPresented: $showFollowup) {
             if let profile {
                 WorkoutFollowupView(profile: profile)
@@ -287,7 +291,7 @@ private struct TodaySessionCard: View {
                 Text("Day \(session.dayNumber)")
                     .font(.caption).bold()
                     .foregroundColor(session.isRestDay ? .gray : (session.isCompleted ? .green : .orange))
-                Text(session.isRestDay ? "本日はお休みです" : (session.isCompleted ? "今日の分は完了だぜ！✅" : (session.isMissed ? "この日のトレーニングをやり忘れたぜ…" : "今日のトレーニングを始める！")))
+                Text(session.isRestDay ? "本日はお休みです" : (session.isCompleted ? "今日の分は完了だぜ！✅" : "今日のトレーニングを始める！"))
                     .font(.headline)
                     .foregroundColor(.primary)
                 Text(session.mitchieQuote)

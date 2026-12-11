@@ -4,6 +4,7 @@ import SwiftData
 struct WorkoutCompleteView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
+    @Query private var allSessions: [DailySessionModel]
     @Environment(NavigationCoordinator.self) private var coordinator
 
     let session: DailySessionModel
@@ -12,6 +13,7 @@ struct WorkoutCompleteView: View {
     @State private var praiseMessage: String = ""
     @State private var isLoading = true
     @State private var showEmoji = false
+    @State private var savedLog: WorkoutLog?
 
     private var profile: UserProfile? { profiles.first }
 
@@ -135,6 +137,15 @@ struct WorkoutCompleteView: View {
         .navigationBarHidden(true)
         .onAppear {
             withAnimation { showEmoji = true }
+            // 先に完了を保存（褒めメッセージ取得の成否・待ち時間に依存させない）
+            guard savedLog == nil, !session.isCompleted else {
+                if let log = savedLog, !log.praiseMessage.isEmpty {
+                    praiseMessage = log.praiseMessage
+                    isLoading = false
+                }
+                return
+            }
+            saveCompletionAndUpdateProfile()
             Task { await loadPraise() }
         }
     }
@@ -143,50 +154,47 @@ struct WorkoutCompleteView: View {
     private func loadPraise() async {
         let exerciseNames = session.exercises.map { $0.name }
         let goal = profile?.goal ?? WorkoutGoal.health.rawValue
+        let message: String
         do {
-            let message = try await MitchieAPIClient.shared.fetchPraiseMessage(
+            message = try await MitchieAPIClient.shared.fetchPraiseMessage(
                 exercises: exerciseNames,
                 totalSets: completedSets,
                 goal: goal
             )
-            await MainActor.run {
-                praiseMessage = message
-                isLoading = false
-                savePraiseAndUpdateProfile(praise: message)
-            }
         } catch {
-            await MainActor.run {
-                praiseMessage = "よくやった！今日の君の努力は最高だぜ！その一歩が未来を変える！💪"
-                isLoading = false
-                savePraiseAndUpdateProfile(praise: praiseMessage)
-            }
+            message = "よくやった！今日の君の努力は最高だぜ！その一歩が未来を変える！💪"
+        }
+        await MainActor.run {
+            praiseMessage = message
+            isLoading = false
+            savedLog?.praiseMessage = message
+            try? modelContext.save()
         }
     }
 
-    // MARK: - 保存 & プロフィール更新
-    private func savePraiseAndUpdateProfile(praise: String) {
-        // セッション完了フラグ
+    // MARK: - 完了保存 & プロフィール更新（画面表示時に1回だけ実行）
+    private func saveCompletionAndUpdateProfile() {
         session.isCompleted = true
         session.isMissed = false
         session.isBlockedByPreviousMiss = false
 
-        // WorkoutLog保存
         let log = WorkoutLog(
             duration: duration,
             completedSets: completedSets,
             dayNumber: session.dayNumber,
-            praiseMessage: praise,
+            praiseMessage: "",
             goal: profile?.goal ?? WorkoutGoal.health.rawValue
         )
         modelContext.insert(log)
+        savedLog = log
 
-        // UserProfile更新
         if let profile {
             let today = Calendar.current.startOfDay(for: Date())
             if let last = profile.lastWorkoutDate {
                 let lastDay = Calendar.current.startOfDay(for: last)
                 let diff = Calendar.current.dateComponents([.day], from: lastDay, to: today).day ?? 0
-                profile.streakCount = diff == 1 ? profile.streakCount + 1 : 1
+                profile.streakCount = (diff == 1 || onlyRestDaysBetween(lastDay, and: today))
+                    ? profile.streakCount + 1 : 1
             } else {
                 profile.streakCount = 1
             }
@@ -195,6 +203,22 @@ struct WorkoutCompleteView: View {
         }
 
         try? modelContext.save()
+    }
+
+    /// 前回完了日と今日の間の日がすべてプラン上の休息日なら、連続記録は途切れない
+    private func onlyRestDaysBetween(_ lastDay: Date, and today: Date) -> Bool {
+        let cal = Calendar.current
+        let gap = cal.dateComponents([.day], from: lastDay, to: today).day ?? 0
+        guard gap >= 2 else { return false }
+        for offset in 1..<gap {
+            guard let day = cal.date(byAdding: .day, value: offset, to: lastDay) else { return false }
+            let isRest = allSessions.contains { session in
+                guard session.isRestDay, let date = session.scheduledDate else { return false }
+                return cal.isDate(date, inSameDayAs: day)
+            }
+            if !isRest { return false }
+        }
+        return true
     }
 
     private func goHome() {
