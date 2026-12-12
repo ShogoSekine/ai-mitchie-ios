@@ -12,7 +12,6 @@ struct WorkoutCompleteView: View {
     let duration: TimeInterval
 
     @State private var praiseMessage: String = ""
-    @State private var isLoading = true
     @State private var showEmoji = false
     @State private var savedLog: WorkoutLog?
 
@@ -70,46 +69,33 @@ struct WorkoutCompleteView: View {
                     .opacity(showEmoji ? 1 : 0)
                     .animation(.easeIn.delay(0.3), value: showEmoji)
 
-                    // AI褒めメッセージ
+                    // みっちーの褒めメッセージ（固定文）
                     VStack(spacing: 12) {
-                        if isLoading {
-                            VStack(spacing: 12) {
-                                ProgressView().tint(.orange)
-                                Text("みっちーが褒め言葉を考えてるぜ...✨")
-                                    .font(.subheadline)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Image(systemName: "quote.opening")
+                                    .foregroundColor(.orange)
+                                Spacer()
+                            }
+                            Text(praiseMessage)
+                                .font(.body).bold()
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack {
+                                Spacer()
+                                Image(systemName: "quote.closing")
+                                    .foregroundColor(.orange)
+                            }
+                            HStack {
+                                Spacer()
+                                Text("— みっちー 💪")
+                                    .font(.caption)
                                     .foregroundColor(.secondary)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(24)
-                            .background(Color.white)
-                            .cornerRadius(16)
-                        } else {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Image(systemName: "quote.opening")
-                                        .foregroundColor(.orange)
-                                    Spacer()
-                                }
-                                Text(praiseMessage)
-                                    .font(.body).bold()
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                HStack {
-                                    Spacer()
-                                    Image(systemName: "quote.closing")
-                                        .foregroundColor(.orange)
-                                }
-                                HStack {
-                                    Spacer()
-                                    Text("— みっちー 💪")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-                            .padding(20)
-                            .background(Color.white)
-                            .cornerRadius(16)
                         }
+                        .padding(20)
+                        .background(Color.white)
+                        .cornerRadius(16)
                     }
                     .padding(.horizontal)
                     .opacity(showEmoji ? 1 : 0)
@@ -138,43 +124,18 @@ struct WorkoutCompleteView: View {
         .navigationBarHidden(true)
         .onAppear {
             withAnimation { showEmoji = true }
-            // 先に完了を保存（褒めメッセージ取得の成否・待ち時間に依存させない）
+            // 再表示時は、保存済みの褒めメッセージをそのまま出す（二重保存しない）
             guard savedLog == nil, !session.isCompleted else {
-                if let log = savedLog, !log.praiseMessage.isEmpty {
-                    praiseMessage = log.praiseMessage
-                    isLoading = false
-                }
+                if let log = savedLog { praiseMessage = log.praiseMessage }
                 return
             }
-            saveCompletionAndUpdateProfile()
-            Task { await loadPraise() }
-        }
-    }
-
-    // MARK: - AI褒めメッセージ取得
-    private func loadPraise() async {
-        let exerciseNames = session.exercises.map { $0.name }
-        let goal = profile?.goal ?? WorkoutGoal.health.rawValue
-        let message: String
-        do {
-            message = try await MitchieAPIClient.shared.fetchPraiseMessage(
-                exercises: exerciseNames,
-                totalSets: completedSets,
-                goal: goal
-            )
-        } catch {
-            message = "よくやった！今日の君の努力は最高だぜ！その一歩が未来を変える！💪"
-        }
-        await MainActor.run {
-            praiseMessage = message
-            isLoading = false
-            savedLog?.praiseMessage = message
-            try? modelContext.save()
+            praiseMessage = MitchieMessages.praise(completedSets: completedSets)
+            saveCompletionAndUpdateProfile(praise: praiseMessage)
         }
     }
 
     // MARK: - 完了保存 & プロフィール更新（画面表示時に1回だけ実行）
-    private func saveCompletionAndUpdateProfile() {
+    private func saveCompletionAndUpdateProfile(praise: String) {
         session.isCompleted = true
         session.isMissed = false
         session.isBlockedByPreviousMiss = false
@@ -183,7 +144,7 @@ struct WorkoutCompleteView: View {
             duration: duration,
             completedSets: completedSets,
             dayNumber: session.dayNumber,
-            praiseMessage: "",
+            praiseMessage: praise,
             goal: profile?.goal ?? WorkoutGoal.health.rawValue
         )
         modelContext.insert(log)

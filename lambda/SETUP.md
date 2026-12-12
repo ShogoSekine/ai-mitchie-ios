@@ -10,108 +10,9 @@ iOS App → API Gateway (POST) → Lambda (Python) → Amazon Bedrock (Nova Lite
 
 ## 1. Lambdaファンクションのコード
 
-`lambda_handler.py` として保存してデプロイしてください。
+最新のコードは同じフォルダの `lambda_handler.py` です。これを Lambda にデプロイしてください。（以前はこの文書にコードを貼っていましたが、実コードとずれるため参照に変更しました）
 
-```python
-import json
-import boto3
-import re
-import os
-
-bedrock = boto3.client(
-    'bedrock-runtime',
-    region_name=os.environ.get('BEDROCK_REGION', 'ap-northeast-1')
-)
-
-MODEL_ID = os.environ.get('BEDROCK_MODEL_ID', 'amazon.nova-lite-v1:0')
-
-
-def lambda_handler(event, context):
-    try:
-        if isinstance(event.get('body'), str):
-            body = json.loads(event['body'])
-        else:
-            body = event
-
-        goal  = body.get('goal', '健康増進')
-        level = int(body.get('level', 1))
-        days  = int(body.get('days', 7))
-
-        plan = generate_plan(goal, level, days)
-
-        return {
-            'statusCode': 200,
-            'headers': {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*'
-            },
-            'body': json.dumps(plan, ensure_ascii=False)
-        }
-
-    except Exception as e:
-        return {
-            'statusCode': 500,
-            'headers': {'Content-Type': 'application/json'},
-            'body': json.dumps({'error': str(e)})
-        }
-
-
-def generate_plan(goal: str, level: int, days: int) -> list:
-    prompt = f"""あなたはMitchieという熱血パーソナルトレーナーです。
-以下の条件で{days}日間のワークアウトプランをJSONで作成してください。
-
-目標: {goal}
-レベル: {level} (1=超初心者, 10=伝説の上級者)
-日数: {days}日間
-
-レベル別の目安:
-- Lv.1-3: 種目1〜2個、workSeconds 15-25秒、restSeconds 15秒、sets 2-3
-- Lv.4-6: 種目2〜3個、workSeconds 25-40秒、restSeconds 10秒、sets 3
-- Lv.7-10: 種目3〜4個、workSeconds 40-60秒、restSeconds 10秒、sets 3-4
-
-必ず以下のJSON配列のみを返してください。説明文・コードブロック記号は一切不要です：
-
-[
-  {{
-    "dayNumber": 1,
-    "mitchieQuote": "Mitchieらしい熱い一言（日本語・20文字程度）",
-    "exercises": [
-      {{
-        "name": "エクササイズ名（日本語）",
-        "workSeconds": 30,
-        "restSeconds": 10,
-        "sets": 3
-      }}
-    ]
-  }}
-]"""
-
-    response = bedrock.invoke_model(
-        modelId=MODEL_ID,
-        body=json.dumps({
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [{"text": prompt}]
-                }
-            ],
-            "inferenceConfig": {
-                "maxTokens": 4096
-            }
-        })
-    )
-
-    result = json.loads(response['body'].read())
-    text = result['output']['message']['content'][0]['text'].strip()
-
-    # ```json ... ``` や ``` ... ``` を除去
-    text = re.sub(r'^```[a-z]*\n?', '', text).rstrip('`').strip()
-
-    json_match = re.search(r'\[.*\]', text, re.DOTALL)
-    if json_match:
-        return json.loads(json_match.group())
-    return json.loads(text)
-```
+提供するのは **`/plan`（7日間プラン生成）のみ**です。褒めメッセージ・フォローアップのメッセージは、アプリ内の固定文になりました。
 
 ---
 
@@ -247,19 +148,16 @@ iOSアプリからの通信には不要です。ブラウザや curl 以外の�
 
 ---
 
-## 7. API Gatewayリソースの追加（/praise, /followup）
+## 7. 不要になったリソースの削除（/praise, /followup）
 
-`/plan` に加えて `/praise`・`/followup` の2リソースを作成します。
+アプリは `/plan` のみを呼びます。以前作成した `/praise` と `/followup` は、次の手順で削除してください。
 
 1. API Gateway コンソールを開き、既存のAPIを選択
-2. 左メニュー **リソース** → 「リソースの作成」
-   - リソース名: `praise`、リソースパス: `/praise`
-   - 同様に `followup`（`/followup`）を作成
-3. 各リソースに **POST** メソッドを追加
-   - 統合タイプ: Lambda 関数
-   - Lambda 関数: 既存の `mitchie-lambda`（同一関数を再利用）
-   - Lambda プロキシ統合: **有効**
-4. APIをデプロイ（ステージ: `prod`）
+2. 左メニュー **リソース** → `/praise` を選択 → **リソースの削除**（`/followup` も同様）
+3. APIを再デプロイ（ステージ: `prod`）
+4. キーなし・不要パスでの呼び出しが拒否されることを確認
+   - `curl -X POST https://your-api-gateway-url/prod/praise ...` が 403 / 404 になる
+5. Lambda は同一関数を共有しているため、削除不要（`lambda_handler.py` の更新版をデプロイ）
 
 ---
 
@@ -290,30 +188,4 @@ curl -X POST https://your-api-gateway-url/prod/plan \
     ]
   }
 ]
-```
-
-### /praise（ワークアウト完了後の褒めメッセージ）
-```bash
-curl -X POST https://your-api-gateway-url/prod/praise \
-  -H "Content-Type: application/json" \
-  -H "x-api-key: YOUR_API_KEY" \
-  -d '{"exercises": ["スクワット", "プランク"], "totalSets": 9, "goal": "健康増進"}'
-```
-
-期待されるレスポンス:
-```json
-{ "message": "スクワット9セット完走とは最高だぜ！君の足腰は確実に強くなってる！🔥" }
-```
-
-### /followup（サボり日フォローメッセージ）
-```bash
-curl -X POST https://your-api-gateway-url/prod/followup \
-  -H "Content-Type: application/json" \
-  -H "x-api-key: YOUR_API_KEY" \
-  -d '{"daysOff": 4, "goal": "シェイプアップ"}'
-```
-
-期待されるレスポンス:
-```json
-{ "message": "4日ぶりだな！でも戻ってきてくれた、それだけで最高だぜ！一緒に再スタートしよう！💪" }
 ```

@@ -44,11 +44,6 @@ struct ExerciseDTO: Codable {
     }
 }
 
-// メッセージ系レスポンス用
-struct MessageDTO: Codable {
-    let message: String
-}
-
 // MARK: - クライアントクラス
 class MitchieAPIClient {
     static let shared = MitchieAPIClient()
@@ -116,35 +111,6 @@ class MitchieAPIClient {
             return sessions
         } catch {
             print("❌ /plan デコードエラー: \(error)")
-            throw APIError.decodingError
-        }
-    }
-
-    // MARK: - /praise: ワークアウト完了後の全肯定褒めメッセージ
-    func fetchPraiseMessage(exercises: [String], totalSets: Int, goal: String) async throws -> String {
-        let request = try makeRequest(path: "/praise", body: [
-            "exercises": exercises,
-            "totalSets": totalSets,
-            "goal": goal
-        ])
-        let data = try await perform(request)
-        do {
-            return try JSONDecoder().decode(MessageDTO.self, from: data).message
-        } catch {
-            throw APIError.decodingError
-        }
-    }
-
-    // MARK: - /followup: サボり日フォローメッセージ
-    func fetchFollowupMessage(daysOff: Int, goal: String) async throws -> String {
-        let request = try makeRequest(path: "/followup", body: [
-            "daysOff": daysOff,
-            "goal": goal
-        ])
-        let data = try await perform(request)
-        do {
-            return try JSONDecoder().decode(MessageDTO.self, from: data).message
-        } catch {
             throw APIError.decodingError
         }
     }
