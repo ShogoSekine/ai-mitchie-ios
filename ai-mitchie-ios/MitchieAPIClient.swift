@@ -6,6 +6,8 @@ enum APIError: Error, LocalizedError {
     case serverError(Int)
     case decodingError
     case networkError(Error)
+    case configurationMissing
+    case dailyLimitReached
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +15,8 @@ enum APIError: Error, LocalizedError {
         case .serverError(let code): return "サーバーエラー(\(code))"
         case .decodingError:    return "データの解析に失敗しました"
         case .networkError(let e): return e.localizedDescription
+        case .configurationMissing: return "アプリの設定に問題があります。アプリを再インストールしてください"
+        case .dailyLimitReached: return "今日はプランを作りすぎたみたいだぜ。明日またやってみてくれ！"
         }
     }
 }
@@ -48,36 +52,31 @@ struct ExerciseDTO: Codable {
 class MitchieAPIClient {
     static let shared = MitchieAPIClient()
 
-    private var baseURL: String {
-        guard let url = Bundle.main.object(forInfoDictionaryKey: "ApiGatewayUrl") as? String else {
-            fatalError("Info.plistにApiGatewayUrlが設定されてないぜ！")
-        }
-        return url.hasSuffix("/") ? String(url.dropLast()) : url
-    }
-
-    private var apiKey: String {
-        guard let key = Bundle.main.object(forInfoDictionaryKey: "ApiGatewayKey") as? String else {
-            fatalError("Info.plistにApiGatewayKeyが設定されてないぜ！")
-        }
-        return key
+    /// Info.plist から読む。欠けていてもクラッシュさせず、呼び出し側でエラーとして扱う。
+    private func configValue(_ key: String) -> String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String,
+              !value.isEmpty, !value.hasPrefix("$(") else { return nil }
+        return value
     }
 
     // MARK: - 共通リクエスト生成
     private func makeRequest(path: String, body: [String: Any]) throws -> URLRequest {
+        guard let base = configValue("ApiGatewayUrl"), let apiKey = configValue("ApiGatewayKey") else {
+            debugLog("ApiGatewayUrl / ApiGatewayKey が Info.plist（Config.xcconfig）に設定されていません")
+            throw APIError.configurationMissing
+        }
+        let baseURL = base.hasSuffix("/") ? String(base.dropLast()) : base
         guard let url = URL(string: "\(baseURL)\(path)") else {
             throw APIError.invalidURL
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.timeoutInterval = 60
         request.addValue("application/json", forHTTPHeaderField: "Content-Type")
         request.addValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        
-        // デバッグログ
-        print("🔗 リクエスト URL: \(url)")
-        print("🔑 API キー: \(apiKey.prefix(10))...")
-        print("📤 リクエスト本体: \(body)")
-        
+        // リクエスト本文や API キーはログに出さない
+        debugLog("POST \(path)")
         return request
     }
 
@@ -100,18 +99,51 @@ class MitchieAPIClient {
 
     // MARK: - /plan: 7日間プラン生成
     func fetch7DayPlan(goal: String, level: Int) async throws -> [DailySessionDTO] {
+        guard PlanRateLimiter.canGenerate else { throw APIError.dailyLimitReached }
         let request = try makeRequest(path: "/plan", body: ["goal": goal, "level": level, "days": 7])
         let data = try await perform(request)
-        if let json = String(data: data, encoding: .utf8) {
-            print("📥 /plan レスポンス全体: \(json)")
-        }
         do {
             let sessions = try JSONDecoder().decode([DailySessionDTO].self, from: data)
-            print("✅ デコード成功: \(sessions.count)日分のデータを取得")
+            PlanRateLimiter.recordGeneration()
+            debugLog("/plan: \(sessions.count)日分を取得")
             return sessions
         } catch {
-            print("❌ /plan デコードエラー: \(error)")
+            debugLog("/plan デコードエラー: \(error)")
             throw APIError.decodingError
         }
+    }
+
+    private func debugLog(_ message: String) {
+        #if DEBUG
+        print(message)
+        #endif
+    }
+}
+
+// MARK: - 端末側の生成回数制限
+/// 1日あたりのプラン生成回数の上限（Bedrock の従量課金を守るための、端末側の一次防御）。
+/// 本当の上限は API Gateway の使用量プラン側で必ず設定すること（アプリ側の制限は回避できる）。
+enum PlanRateLimiter {
+    static let dailyLimit = 5
+    private static let dayKey = "planLimit.day"
+    private static let countKey = "planLimit.count"
+
+    private static var todayString: String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
+    private static var countToday: Int {
+        UserDefaults.standard.string(forKey: dayKey) == todayString
+            ? UserDefaults.standard.integer(forKey: countKey) : 0
+    }
+
+    static var canGenerate: Bool { countToday < dailyLimit }
+
+    static func recordGeneration() {
+        UserDefaults.standard.set(todayString, forKey: dayKey)
+        UserDefaults.standard.set(countToday + 1, forKey: countKey)
     }
 }

@@ -214,9 +214,16 @@ struct WorkoutDashboardView: View {
                     isGenerating = false
                 }
             } catch {
-                print("❌ エラー詳細: \(error)")
+                #if DEBUG
+                print("❌ プラン生成エラー: \(error)")
+                #endif
                 await MainActor.run {
-                    errorMessage = "通信エラーだぜ！少し時間を置いてから試してくれ！\n\nエラー: \(error.localizedDescription)"
+                    switch error as? APIError {
+                    case .dailyLimitReached, .configurationMissing:
+                        errorMessage = error.localizedDescription
+                    default:
+                        errorMessage = "通信エラーだぜ！少し時間を置いてから試してくれ！\n\nエラー: \(error.localizedDescription)"
+                    }
                     showingErrorAlert = true
                     isGenerating = false
                 }

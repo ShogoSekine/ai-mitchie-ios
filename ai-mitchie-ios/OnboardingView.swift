@@ -71,6 +71,7 @@ struct OnboardingView: View {
         )
         modelContext.insert(profile)
         try? modelContext.save()
+        TrackingService.updateAge(age)
         AnalyticsService.onboardingCompleted(goal: selectedGoal.rawValue, level: selectedRank.rawValue)
         hasCompletedOnboarding = true
     }
@@ -140,7 +141,13 @@ private struct Step1WelcomeView: View {
                     .cornerRadius(15)
             }
             .padding(.horizontal, 40)
-            .padding(.bottom, 40)
+
+            Text("本アプリは医療行為ではありません。体調に不安がある方は医師に相談のうえ、無理のない範囲で行ってください。痛みや違和感があれば中止してください。")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 40)
+                .padding(.bottom, 24)
         }
     }
 }
@@ -195,7 +202,7 @@ private struct Step2ProfileView: View {
                         Label("年齢", systemImage: "calendar")
                             .font(.caption).foregroundColor(.secondary)
                         Spacer()
-                        Stepper("\(age) 歳", value: $age, in: 10...80)
+                        Stepper("\(age) 歳", value: $age, in: 5...80)
                             .fixedSize()
                     }
                     .padding()

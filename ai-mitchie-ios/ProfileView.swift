@@ -1,11 +1,19 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 struct ProfileView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
 
     @State private var isEditing = false
+    @Environment(\.openURL) private var openURL
+    @Query private var sessions: [DailySessionModel]
+
+    // 通知設定
+    @State private var reminderEnabled = NotificationService.isReminderEnabled
+    @State private var reminderTime = ProfileView.date(from: NotificationService.reminderTime)
+    @State private var notificationDenied = false
 
     // 編集用バッファ
     @State private var editName: String = ""
@@ -64,7 +72,7 @@ struct ProfileView: View {
                     HStack {
                         Text("年齢")
                         Spacer()
-                        Stepper("\(editAge)歳", value: $editAge, in: 10...80)
+                        Stepper("\(editAge)歳", value: $editAge, in: 5...80)
                             .fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 4) {
@@ -117,6 +125,51 @@ struct ProfileView: View {
                 }
             }
 
+
+            // 通知
+            Section {
+                Toggle("毎日のリマインダー", isOn: $reminderEnabled)
+                    .tint(.orange)
+                if reminderEnabled {
+                    DatePicker("通知する時刻", selection: $reminderTime, displayedComponents: .hourAndMinute)
+                }
+                if notificationDenied {
+                    Button("通知がオフになっています。設定を開く") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    .font(.footnote)
+                }
+            } header: {
+                Text("通知")
+            } footer: {
+                Text("休んだ日は、責めずにやさしく声をかけるぜ。")
+            }
+
+            // 規約・サポート（URL が設定されているものだけ表示）
+            if AppLinks.privacyPolicy != nil || AppLinks.terms != nil || AppLinks.support != nil {
+                Section("このアプリについて") {
+                    if let url = AppLinks.privacyPolicy { Link("プライバシーポリシー", destination: url) }
+                    if let url = AppLinks.terms { Link("利用規約", destination: url) }
+                    if let url = AppLinks.support { Link("サポート・お問い合わせ", destination: url) }
+                }
+            }
+
+            // 健康・安全に関する注意
+            Section {
+                Text("本アプリは医療行為や診断を行うものではありません。持病・怪我・妊娠中など健康に不安がある場合は、利用前に医師に相談してください。運動中に痛みやめまい、息苦しさを感じたら、すぐに中止してください。AIが作るプランの正確性や効果は保証されません。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } header: {
+                Text("ご利用にあたって")
+            }
+        }
+        .task { await syncNotificationState() }
+        .onChange(of: reminderEnabled) { _, enabled in
+            Task { await applyReminderToggle(enabled) }
+        }
+        .onChange(of: reminderTime) { _, newValue in
+            NotificationService.reminderTime = Calendar.current.dateComponents([.hour, .minute], from: newValue)
+            refreshReminders()
         }
         .navigationTitle("プロフィール")
         .toolbar {
@@ -129,6 +182,50 @@ struct ProfileView: View {
                 .bold(isEditing)
             }
         }
+    }
+
+    // MARK: - 通知ロジック
+    private static func date(from comps: DateComponents) -> Date {
+        Calendar.current.date(bySettingHour: comps.hour ?? 19, minute: comps.minute ?? 0, second: 0, of: Date()) ?? Date()
+    }
+
+    /// 端末側の通知許可の状態を、画面の表示に反映する
+    private func syncNotificationState() async {
+        let status = await NotificationService.authorizationStatus()
+        notificationDenied = (status == .denied)
+        if status == .denied, reminderEnabled {
+            reminderEnabled = false
+            NotificationService.isReminderEnabled = false
+        }
+    }
+
+    private func applyReminderToggle(_ enabled: Bool) async {
+        if enabled {
+            var status = await NotificationService.authorizationStatus()
+            if status == .notDetermined {
+                _ = await NotificationService.requestAuthorization()
+                status = await NotificationService.authorizationStatus()
+            }
+            guard status == .authorized || status == .provisional else {
+                // 許可がないときはスイッチを戻し、設定アプリへの案内を出す
+                notificationDenied = true
+                reminderEnabled = false
+                NotificationService.isReminderEnabled = false
+                return
+            }
+            notificationDenied = false
+            NotificationService.isReminderEnabled = true
+            refreshReminders()
+        } else {
+            NotificationService.isReminderEnabled = false
+            NotificationService.cancelAll()
+        }
+    }
+
+    private func refreshReminders() {
+        let profile = profile
+        let sessions = sessions
+        Task { await NotificationService.refresh(profile: profile, sessions: sessions) }
     }
 
     // MARK: - 編集ロジック
@@ -147,6 +244,7 @@ struct ProfileView: View {
         guard let p = profile else { return }
         p.name = editName.isEmpty ? p.name : editName
         p.age = editAge
+        TrackingService.updateAge(editAge)
         p.height = editHeight
         p.weight = editWeight
         p.goal = editGoal.rawValue

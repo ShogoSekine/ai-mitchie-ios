@@ -59,6 +59,26 @@ enum AnalyticsService {
         log("plan_completed", ["elapsed_days": elapsed, "level": plan.level, "goal": goalKey(plan.goal)])
     }
 
+    /// 通知の許可ダイアログの結果
+    static func notificationPermission(granted: Bool) {
+        log("notification_permission", ["granted": granted ? 1 : 0])
+    }
+
+    /// ATT（広告のトラッキング許可）の結果
+    static func trackingPermission(granted: Bool) {
+        log("tracking_permission", ["granted": granted ? 1 : 0])
+    }
+
+    /// Day7 完走画面の「66日プランに興味あり」。需要計測のみ（購入導線ではない）
+    static func interest66Tapped() {
+        log("interest_66_tapped")
+    }
+
+    /// フィードバック導線のタップ
+    static func feedbackTapped() {
+        log("feedback_tapped")
+    }
+
     // MARK: - 内部
     private static func log(_ name: String, _ params: [String: Any]? = nil) {
         debugLog("📊 \(name) \(params ?? [:])")

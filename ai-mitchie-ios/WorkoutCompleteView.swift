@@ -14,6 +14,7 @@ struct WorkoutCompleteView: View {
     @State private var praiseMessage: String = ""
     @State private var showEmoji = false
     @State private var savedLog: WorkoutLog?
+    @State private var isPlanComplete = false
 
     private var profile: UserProfile? { profiles.first }
 
@@ -101,6 +102,14 @@ struct WorkoutCompleteView: View {
                     .opacity(showEmoji ? 1 : 0)
                     .animation(.easeIn.delay(0.4), value: showEmoji)
 
+                    // 7日プランを完走した日は、66日プランの興味確認とフィードバック導線を出す
+                    if isPlanComplete {
+                        PlanCompleteCard()
+                            .padding(.horizontal)
+                            .opacity(showEmoji ? 1 : 0)
+                            .animation(.easeIn.delay(0.45), value: showEmoji)
+                    }
+
                     // ホームに戻るボタン
                     Button(action: goHome) {
                         HStack {
@@ -171,7 +180,18 @@ struct WorkoutCompleteView: View {
             completedSets: completedSets,
             durationSeconds: Int(duration)
         )
-        AnalyticsService.logPlanCompletedIfNeeded(plan: plans.first(where: { $0.isActive }))
+        let activePlan = plans.first(where: { $0.isActive })
+        AnalyticsService.logPlanCompletedIfNeeded(plan: activePlan)
+        isPlanComplete = activePlan.map { !$0.sessions.isEmpty && $0.sessions.allSatisfy { $0.isCompleted } } ?? false
+
+        // 通知：最初のトレーニング完了直後（価値を感じた後）に1回だけ許可を求め、予約を更新する
+        let isFirstWorkout = (profile?.totalWorkouts ?? 0) == 1
+        let profile = profile
+        let sessions = allSessions
+        Task {
+            if isFirstWorkout { await NotificationService.requestAuthorizationAfterFirstWorkout() }
+            await NotificationService.refresh(profile: profile, sessions: sessions)
+        }
     }
 
     /// 前回完了日と今日の間の日がすべてプラン上の休息日なら、連続記録は途切れない
