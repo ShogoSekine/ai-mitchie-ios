@@ -35,6 +35,29 @@ enum MitchieMessages {
         "おかえり！ゼロからじゃない、君には今までの経験があるぜ！🚀",
     ]
 
+    // MARK: - 通知の文面
+    private static let reminders: [String] = [
+        "今日のトレーニングの時間だぜ！5分だけでも、一緒にやろう！💪",
+        "準備はいいか？今日の一歩を踏み出そうぜ！🔥",
+        "みっちーが待ってるぜ！無理せず、できる分だけでOK！👊",
+        "今日も少しだけ動こう！続けることが一番の力だぜ！🌟",
+    ]
+
+    /// 休んだ日の声かけ。責めずに、戻りやすい言い方にする
+    private static let gentleNudges: [String] = [
+        "元気にしてるか？気が向いたら、軽くひと動きしてみようぜ。待ってるぜ！🍵",
+        "休んでも大丈夫だぜ。また始めたくなったら、いつでも戻っておいで！✨",
+        "ちょっと間が空いても、君の積み上げは消えてないぜ。今日は軽めでもOK！🌱",
+    ]
+
+    static func reminder() -> String {
+        reminders.randomElement() ?? reminders[0]
+    }
+
+    static func gentleNudge(daysOff: Int) -> String {
+        gentleNudges.randomElement() ?? gentleNudges[0]
+    }
+
     static func followup(daysOff: Int) -> String {
         let pool = daysOff >= 7 ? longBreak : shortBreak
         return pool.randomElement() ?? pool[0]

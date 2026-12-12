@@ -22,9 +22,11 @@ class NavigationCoordinator {
 @main
 struct ai_mitchie_iosApp: App {
     @State private var coordinator = NavigationCoordinator()
+    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
 
     init() {
         AnalyticsService.configure()
+        TrackingService.applyAudienceSettings()
         MobileAds.shared.start(completionHandler: nil)
     }
 
@@ -34,9 +36,12 @@ struct ai_mitchie_iosApp: App {
                 .environment(coordinator)
                 .preferredColorScheme(.light)
                 .safeAreaInset(edge: .bottom) {
-                    BannerAdView(adUnitID: AdConfig.bannerAdUnitID)
-                        .frame(height: 50)
-                        .background(.ultraThinMaterial)
+                    // 年齢の入力前は広告を出さない（年齢に応じた広告設定を先に反映するため）
+                    if hasCompletedOnboarding {
+                        BannerAdView(adUnitID: AdConfig.bannerAdUnitID)
+                            .frame(height: 50)
+                            .background(.ultraThinMaterial)
+                    }
                 }
         }
         .modelContainer(for: [

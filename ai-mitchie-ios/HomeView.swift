@@ -73,11 +73,17 @@ struct HomeView: View {
         }
         .navigationBarHidden(true)
         .onAppear {
-        checkFollowup()
-        updateSessionAvailability()
-    }
+            checkFollowup()
+            updateSessionAvailability()
+            refreshNotifications()
+            requestTrackingIfNeeded()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { updateSessionAvailability() }
+            if phase == .active {
+                updateSessionAvailability()
+                refreshNotifications()
+                requestTrackingIfNeeded()
+            }
         }
         .sheet(isPresented: $showFollowup) {
             if let profile {
@@ -228,8 +234,16 @@ struct HomeView: View {
     }
 
     private var allCompletedCard: some View {
+        VStack(spacing: 16) {
+            PlanCompleteCard()
+                .padding(.horizontal)
+            newPlanCard
+        }
+    }
+
+    private var newPlanCard: some View {
         VStack(spacing: 12) {
-            Text("🎉 今週のプランを完走したぜ！")
+            Text("もう1週間、続けてみる？")
                 .font(.headline)
             Text("新しいプランを作成しよう！")
                 .font(.subheadline)
@@ -263,6 +277,19 @@ struct HomeView: View {
             showFollowup = true
             FollowupManager.shared.hasShownFollowupThisRun = true
         }
+    }
+
+    /// リマインダーを最新の状態（最後の完了日・休息日）で予約し直す
+    /// 最初のトレーニングを終えた後、通知の許可とは別のタイミング（次にホームを開いたとき）に ATT を聞く
+    private func requestTrackingIfNeeded() {
+        guard (profile?.totalWorkouts ?? 0) >= 1 else { return }
+        Task { await TrackingService.requestTrackingIfNeeded() }
+    }
+
+    private func refreshNotifications() {
+        let profile = profile
+        let sessions = sessions
+        Task { await NotificationService.refresh(profile: profile, sessions: sessions) }
     }
 
     private func updateSessionAvailability() {
