@@ -50,13 +50,6 @@
             ReferencedContainer = "container:ai-mitchie-ios.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <EnvironmentVariables>
-         <EnvironmentVariable
-            key = "API_GATEWAY_KEY"
-            value = "WDaX0MFzrV3rkoYzSBKPA2fLO5L5rBjG5RDYYdoi"
-            isEnabled = "YES">
-         </EnvironmentVariable>
-      </EnvironmentVariables>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"

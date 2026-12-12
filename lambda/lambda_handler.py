@@ -27,12 +27,9 @@ def lambda_handler(event, context):
         else:
             body = event
 
+        # API は /plan のみ。褒め言葉・フォローアップのメッセージはアプリ内の固定文
         if path.endswith("/plan"):
             return handle_plan(body)
-        elif path.endswith("/praise"):
-            return handle_praise(body)
-        elif path.endswith("/followup"):
-            return handle_followup(body)
         else:
             return _error(404, f"Not Found: {path}")
 
@@ -133,82 +130,6 @@ howToフィールドについて:
 
 
 # ──────────────────────────────────────────────
-# /praise: ワークアウト完了後の全肯定褒めメッセージ
-# ──────────────────────────────────────────────
-def handle_praise(body: dict) -> dict:
-    exercises = body.get("exercises", [])
-    total_sets = int(body.get("totalSets", 0))
-    goal = body.get("goal", "健康増進")
-    message = generate_praise(exercises, total_sets, goal)
-    return _success({"message": message})
-
-
-def generate_praise(exercises: list, total_sets: int, goal: str) -> str:
-    exercise_str = "、".join(exercises) if exercises else "トレーニング"
-    prompt = f"""あなたはMitchieという熱血パーソナルトレーナーです。
-ユーザーが以下のワークアウトを完了しました。
-
-目標: {goal}
-実施した種目: {exercise_str}
-完了セット数: {total_sets}セット
-
-【重要な前提】
-- このワークアウトは器具不要の自重トレーニングです
-- メッセージに器具（ベンチプレス・ダンベル等）への言及は含めないでください
-
-以下の条件でMitchieらしい全肯定の褒めメッセージを1つ生成してください：
-- 日本語・100文字程度
-- 熱血で前向き、ユーザーを全力で称える口調
-- 具体的な種目名を1つ以上含める
-- 決して否定的な表現を使わない
-- メッセージのみを返してください（説明文不要）"""
-
-    response = bedrock.invoke_model(
-        modelId=MODEL_ID,
-        body=json.dumps({
-            "messages": [{"role": "user", "content": [{"text": prompt}]}],
-            "inferenceConfig": {"maxTokens": 256},
-        }),
-    )
-    result = json.loads(response["body"].read())
-    return result["output"]["message"]["content"][0]["text"].strip()
-
-
-# ──────────────────────────────────────────────
-# /followup: サボり日フォローメッセージ
-# ──────────────────────────────────────────────
-def handle_followup(body: dict) -> dict:
-    days_off = int(body.get("daysOff", 3))
-    goal = body.get("goal", "健康増進")
-    message = generate_followup(days_off, goal)
-    return _success({"message": message})
-
-
-def generate_followup(days_off: int, goal: str) -> str:
-    prompt = f"""あなたはMitchieという熱血パーソナルトレーナーです。
-ユーザーが{days_off}日間トレーニングできていませんでした。
-
-目標: {goal}
-
-以下の条件でMitchieらしいフォローメッセージを1つ生成してください：
-- 日本語・80文字程度
-- 絶対に責めない・否定しない
-- 「また一緒に頑張ろう」という前向きなトーン
-- ユーザーが戻ってきやすくなる優しい励まし
-- メッセージのみを返してください（説明文不要）"""
-
-    response = bedrock.invoke_model(
-        modelId=MODEL_ID,
-        body=json.dumps({
-            "messages": [{"role": "user", "content": [{"text": prompt}]}],
-            "inferenceConfig": {"maxTokens": 256},
-        }),
-    )
-    result = json.loads(response["body"].read())
-    return result["output"]["message"]["content"][0]["text"].strip()
-
-
-# ──────────────────────────────────────────────
 # ユーティリティ
 # ──────────────────────────────────────────────
 def _success(data) -> dict:
@@ -228,5 +149,3 @@ def _error(status_code: int, message: str) -> dict:
         "headers": {"Content-Type": "application/json"},
         "body": json.dumps({"error": message}, ensure_ascii=False),
     }
-    try:
-        if isinstance(event.get("body"), str):

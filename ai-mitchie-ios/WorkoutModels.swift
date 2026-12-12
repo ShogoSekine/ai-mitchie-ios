@@ -161,7 +161,7 @@ class WorkoutLog {
     var duration: TimeInterval  // 秒数
     var completedSets: Int
     var dayNumber: Int
-    var praiseMessage: String   // AI生成済みキャッシュ（再表示用）
+    var praiseMessage: String   // 表示した褒めメッセージ（再表示用）
     var goal: String
 
     init(duration: TimeInterval, completedSets: Int, dayNumber: Int, praiseMessage: String, goal: String) {

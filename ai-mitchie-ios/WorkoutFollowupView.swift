@@ -4,12 +4,19 @@ struct WorkoutFollowupView: View {
     @Environment(\.dismiss) private var dismiss
     let profile: UserProfile
 
-    @State private var followupMessage: String = ""
-    @State private var isLoading = true
+    @State private var followupMessage: String
 
-    private var daysOff: Int {
+    private var daysOff: Int { Self.daysOff(for: profile) }
+
+    private static func daysOff(for profile: UserProfile) -> Int {
         guard let last = profile.lastWorkoutDate else { return 3 }
         return Calendar.current.dateComponents([.day], from: last, to: Date()).day ?? 3
+    }
+
+    init(profile: UserProfile) {
+        self.profile = profile
+        // 表示のたびにメッセージが変わらないよう、生成時に1回だけ選ぶ
+        _followupMessage = State(initialValue: MitchieMessages.followup(daysOff: Self.daysOff(for: profile)))
     }
 
     var body: some View {
@@ -34,39 +41,25 @@ struct WorkoutFollowupView: View {
             }
 
             // メッセージエリア
-            if isLoading {
-                VStack(spacing: 12) {
-                    ProgressView().tint(.orange)
-                    Text("みっちーがメッセージを考えてるぜ...")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: "quote.opening").foregroundColor(.orange)
+                    Spacer()
                 }
-                .frame(maxWidth: .infinity)
-                .padding(24)
-                .background(Color.orange.opacity(0.06))
-                .cornerRadius(16)
-                .padding(.horizontal)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "quote.opening").foregroundColor(.orange)
-                        Spacer()
-                    }
-                    Text(followupMessage)
-                        .font(.body)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Spacer()
-                        Text("— みっちー 💪")
-                            .font(.caption).foregroundColor(.secondary)
-                    }
+                Text(followupMessage)
+                    .font(.body)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Text("— みっちー 💪")
+                        .font(.caption).foregroundColor(.secondary)
                 }
-                .padding(20)
-                .background(Color.orange.opacity(0.06))
-                .cornerRadius(16)
-                .padding(.horizontal)
             }
+            .padding(20)
+            .background(Color.orange.opacity(0.06))
+            .cornerRadius(16)
+            .padding(.horizontal)
 
             Spacer()
 
@@ -87,26 +80,5 @@ struct WorkoutFollowupView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onAppear {
-            Task { await loadFollowup() }
-        }
-    }
-
-    private func loadFollowup() async {
-        do {
-            let message = try await MitchieAPIClient.shared.fetchFollowupMessage(
-                daysOff: daysOff,
-                goal: profile.goal
-            )
-            await MainActor.run {
-                followupMessage = message
-                isLoading = false
-            }
-        } catch {
-            await MainActor.run {
-                followupMessage = "久しぶりだな！でも戻ってきてくれて最高だぜ！一緒にまた走り出そう！🔥"
-                isLoading = false
-            }
-        }
     }
 }

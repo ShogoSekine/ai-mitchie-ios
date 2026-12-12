@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		6A0F527730160BAA00167873 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 6B1C2D3E4F5A6B7C8D9E0F1B /* GoogleMobileAds */; };
+		6C2D3E4F5A6B7C8D9E0F1A01 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 6C2D3E4F5A6B7C8D9E0F1A03 /* FirebaseAnalytics */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,6 +42,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6A0F527730160BAA00167873 /* GoogleMobileAds in Frameworks */,
+				6C2D3E4F5A6B7C8D9E0F1A01 /* FirebaseAnalytics in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -84,6 +86,7 @@
 			name = "ai-mitchie-ios";
 			packageProductDependencies = (
 				6B1C2D3E4F5A6B7C8D9E0F1B /* GoogleMobileAds */,
+				6C2D3E4F5A6B7C8D9E0F1A03 /* FirebaseAnalytics */,
 			);
 			productName = "ai-mitchie-ios";
 			productReference = 6A54A2AF2F151B1B00007AC5 /* ai-mitchie-ios.app */;
@@ -115,6 +118,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				6B1C2D3E4F5A6B7C8D9E0F1A /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
+				6C2D3E4F5A6B7C8D9E0F1A02 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 6A54A2B02F151B1B00007AC5 /* Products */;
@@ -378,6 +382,14 @@
 				minimumVersion = 12.2.0;
 			};
 		};
+		6C2D3E4F5A6B7C8D9E0F1A02 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.3.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -385,6 +397,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 6B1C2D3E4F5A6B7C8D9E0F1A /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
 			productName = GoogleMobileAds;
+		};
+		6C2D3E4F5A6B7C8D9E0F1A03 /* FirebaseAnalytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6C2D3E4F5A6B7C8D9E0F1A02 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalytics;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

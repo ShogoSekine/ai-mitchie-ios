@@ -260,7 +260,10 @@ struct WorkoutTimerView: View {
             pauseStart = now
             timerRunning = false
         } else {
-            if startTime == nil { startTime = now }
+            if startTime == nil {
+                startTime = now
+                AnalyticsService.workoutStarted(dayNumber: session.dayNumber)
+            }
             if let ps = pauseStart {
                 pausedTotal += now.timeIntervalSince(ps)
                 pauseStart = nil
