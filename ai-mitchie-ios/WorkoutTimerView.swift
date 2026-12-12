@@ -1,5 +1,8 @@
 import SwiftUI
 import Combine
+import SwiftData
+import AudioToolbox
+import UIKit
 
 struct WorkoutTimerView: View {
     @Environment(\.dismiss) var dismiss
@@ -14,7 +17,12 @@ struct WorkoutTimerView: View {
     @State private var timerRunning = false
     @State private var isFinished = false
     @State private var finishDuration: TimeInterval = 0
-    @State private var startTime: Date = Date()
+    @State private var startTime: Date?
+    @State private var stepEnd: Date?          // 現在のステップの終了予定時刻（実時間基準）
+    @State private var pauseStart: Date?
+    @State private var pausedTotal: TimeInterval = 0
+    @State private var lastShownSecond = -1
+    @State private var showQuitConfirm = false
 
     // howTo シート
     @State private var showHowTo = false
@@ -37,7 +45,7 @@ struct WorkoutTimerView: View {
         "今の君、世界で一番カッコいいぜ！🚀"
     ]
 
-    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    let timer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
     private var currentExercise: ExerciseModel? {
         guard currentExerciseIndex < session.exercises.count else { return nil }
@@ -72,10 +80,10 @@ struct WorkoutTimerView: View {
                 Image(systemName: "lock.circle")
                     .font(.system(size: 56))
                     .foregroundColor(.gray)
-                Text(session.isMissed ? "この日のトレーニングをやり忘れたため、以降は開放されません" : "まだこの日のトレーニングは開始できません")
+                Text(session.isCompleted ? "このトレーニングは完了済みだぜ！" : "まだこの日のトレーニングは開始できません")
                     .font(.title2).bold()
                     .multilineTextAlignment(.center)
-                Text("予定日を迎えるまで、他の日のトレーニングは選べません。")
+                Text(session.isCompleted ? "次の予定日にまた会おう！" : "予定日になったら始められるぜ。")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -87,9 +95,6 @@ struct WorkoutTimerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding()
             .background(Color(white: 0.97).ignoresSafeArea())
-            .onAppear {
-                session.updateAvailability(in: [session], context: modelContext)
-            }
         } else {
             ZStack {
                 Color(white: 0.97).ignoresSafeArea()
@@ -165,7 +170,7 @@ struct WorkoutTimerView: View {
                         .stroke(style: StrokeStyle(lineWidth: 20, lineCap: .round))
                         .foregroundColor(isResting ? .blue : .orange)
                         .rotationEffect(Angle(degrees: -90))
-                        .animation(.linear(duration: 1.0), value: timeLeft)
+                        .animation(.linear(duration: 0.25), value: timeLeft)
 
                     VStack {
                         Text("\(Int(ceil(timeLeft)))")
@@ -190,7 +195,7 @@ struct WorkoutTimerView: View {
 
                 Spacer()
 
-                Button(action: { timerRunning.toggle() }) {
+                Button(action: toggleRunning) {
                     Label(timerRunning ? "一時停止" : "スタート！",
                           systemImage: timerRunning ? "pause.fill" : "play.fill")
                         .font(.title3).bold()
@@ -213,22 +218,31 @@ struct WorkoutTimerView: View {
             .navigationDestination(isPresented: $isFinished) {
                 WorkoutCompleteView(session: session, duration: finishDuration)
             }
-            .navigationBarBackButtonHidden(timerRunning)
-            .onAppear {
-                startTime = Date()
-                setupNextStep()
-            }
-            .onReceive(timer) { _ in
-                guard timerRunning && !isFinished else { return }
-                if timeLeft > 0 {
-                    timeLeft -= 1
-                    if Int(timeLeft) % 10 == 0 && !isResting {
-                        updateMotivation()
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(action: requestQuit) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "chevron.left")
+                            Text("戻る")
+                        }
                     }
-                } else {
-                    handleStepCompletion()
                 }
             }
+            .confirmationDialog("トレーニングをやめる？", isPresented: $showQuitConfirm, titleVisibility: .visible) {
+                Button("やめる", role: .destructive) { dismiss() }
+                Button("続ける", role: .cancel) { }
+            } message: {
+                Text("ここまでの進捗は保存されないぜ。")
+            }
+            .onAppear {
+                UIApplication.shared.isIdleTimerDisabled = true   // 運動中は画面を消さない
+                setupNextStep()
+            }
+            .onDisappear {
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
+            .onReceive(timer) { _ in tick() }
             .sheet(isPresented: $showHowTo) {
                 if let ex = currentExercise {
                     ExerciseHowToSheet(exercise: ex)
@@ -238,47 +252,131 @@ struct WorkoutTimerView: View {
     }
 
     // MARK: - ロジック
+    private func hasProgress() -> Bool {
+        startTime != nil && !isFinished
+    }
+
+    func requestQuit() {
+        if hasProgress() {
+            showQuitConfirm = true
+        } else {
+            dismiss()
+        }
+    }
+
+    func toggleRunning() {
+        let now = Date()
+        if timerRunning {
+            // 一時停止：残り時間を確定
+            if let end = stepEnd { timeLeft = max(0, end.timeIntervalSince(now)) }
+            stepEnd = nil
+            pauseStart = now
+            timerRunning = false
+        } else {
+            if startTime == nil { startTime = now }
+            if let ps = pauseStart {
+                pausedTotal += now.timeIntervalSince(ps)
+                pauseStart = nil
+            }
+            stepEnd = now.addingTimeInterval(timeLeft)
+            timerRunning = true
+            cue(.start)
+        }
+    }
+
+    /// 実時間ベースで残り時間を更新（バックグラウンド復帰時は経過した複数ステップ分を進める）
+    func tick() {
+        guard timerRunning, !isFinished else { return }
+        let now = Date()
+        while !isFinished, let end = stepEnd, end <= now {
+            handleStepCompletion()
+        }
+        guard !isFinished, let end = stepEnd else { return }
+        timeLeft = max(0, end.timeIntervalSince(now))
+
+        let shown = Int(ceil(timeLeft))
+        if shown != lastShownSecond {
+            lastShownSecond = shown
+            if shown >= 1 && shown <= 3 { cue(.countdown) }
+            if shown > 0 && shown % 10 == 0 && !isResting { updateMotivation() }
+        }
+    }
+
     func setupNextStep() {
         guard let currentExercise else { return }
+        let duration = Double(max(1, isResting ? currentExercise.restSeconds : currentExercise.workSeconds))
+        timeLeft = duration
+        totalDuration = duration
         if isResting {
-            timeLeft = Double(currentExercise.restSeconds)
-            totalDuration = Double(currentExercise.restSeconds)
             mitchieMotivation = "しっかり休んで、次の爆発に備えようぜ！🍵"
         } else {
-            timeLeft = Double(currentExercise.workSeconds)
-            totalDuration = Double(currentExercise.workSeconds)
             updateMotivation()
+        }
+        // 実行中なら前ステップの終了時刻から連続させる（ずれを蓄積させない）
+        if timerRunning, let end = stepEnd {
+            stepEnd = end.addingTimeInterval(duration)
         }
     }
 
     func handleStepCompletion() {
+        guard let currentExercise else { return }
         if !isResting {
+            let isLastSet = currentSet >= currentExercise.sets
+            let isLastExercise = currentExerciseIndex + 1 >= session.exercises.count
+            if isLastSet && isLastExercise {
+                // 最後のセットの後は休憩を挟まず完了
+                finishWorkout()
+                return
+            }
             isResting = true
+            cue(.rest)
             setupNextStep()
         } else {
             isResting = false
-            guard let currentExercise else { return }
-
             if currentSet < currentExercise.sets {
                 currentSet += 1
-                currentStepCount += 1
-                setupNextStep()
-            } else if currentExerciseIndex + 1 < session.exercises.count {
+            } else {
                 currentExerciseIndex += 1
                 currentSet = 1
-                currentStepCount += 1
-                setupNextStep()
-            } else {
-                timerRunning = false
-                finishDuration = Date().timeIntervalSince(startTime)
-                withAnimation(.spring()) {
-                    isFinished = true
-                }
             }
+            currentStepCount += 1
+            cue(.start)
+            setupNextStep()
+        }
+    }
+
+    private func finishWorkout() {
+        let end = stepEnd ?? Date()
+        timerRunning = false
+        timeLeft = 0
+        finishDuration = max(0, end.timeIntervalSince(startTime ?? end) - pausedTotal)
+        cue(.finish)
+        withAnimation(.spring()) {
+            isFinished = true
         }
     }
 
     func updateMotivation() {
         mitchieMotivation = motivations.randomElement() ?? ""
+    }
+
+    // MARK: - 音・触覚の合図
+    private enum Cue { case start, rest, countdown, finish }
+
+    private func cue(_ cue: Cue) {
+        switch cue {
+        case .start:
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            AudioServicesPlaySystemSound(1113)
+        case .rest:
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            AudioServicesPlaySystemSound(1114)
+        case .countdown:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            AudioServicesPlaySystemSound(1103)
+        case .finish:
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AudioServicesPlaySystemSound(1025)
+        }
     }
 }

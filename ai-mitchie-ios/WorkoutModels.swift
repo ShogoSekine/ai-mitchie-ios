@@ -58,33 +58,40 @@ class DailySessionModel {
         try? context.save()
     }
 
+    /// 予定日を過ぎても未完了のセッションがある場合、その日以降の未完了セッションを
+    /// 「最初の未完了セッションが今日になる」ように後ろへスライドさせる。
+    /// （1日サボってもプランが永久にロックされないようにするため）
     func updateAvailability(in sessions: [DailySessionModel], now: Date = Date(), context: ModelContext? = nil) {
-        let todayStart = Calendar.current.startOfDay(for: now)
-        let sortedSessions = sessions.sorted { $0.dayNumber < $1.dayNumber }
-        var shouldBlock = false
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: now)
+        let sorted = sessions.sorted { $0.dayNumber < $1.dayNumber }
 
-        for session in sortedSessions {
-            if session.isRestDay || session.isCompleted || session.scheduledDate == nil {
-                session.isMissed = false
-                session.isBlockedByPreviousMiss = false
-                continue
+        // 過ぎた休息日は自動で完了扱いにする
+        for session in sorted where session.isRestDay && !session.isCompleted {
+            if let date = session.scheduledDate, calendar.startOfDay(for: date) < todayStart {
+                session.isCompleted = true
             }
+        }
 
-            let sessionDay = Calendar.current.startOfDay(for: session.scheduledDate!)
-            if shouldBlock || sessionDay > todayStart {
-                session.isBlockedByPreviousMiss = shouldBlock
-                session.isMissed = false
-                continue
+        // 予定日を過ぎた最初の未完了トレーニングを探し、そこから後ろをスライド
+        if let overdue = sorted.first(where: { session in
+            guard !session.isCompleted, !session.isRestDay, let date = session.scheduledDate else { return false }
+            return calendar.startOfDay(for: date) < todayStart
+        }), let overdueDate = overdue.scheduledDate {
+            let delta = calendar.dateComponents([.day], from: calendar.startOfDay(for: overdueDate), to: todayStart).day ?? 0
+            if delta > 0 {
+                for session in sorted where session.dayNumber >= overdue.dayNumber && !session.isCompleted {
+                    if let date = session.scheduledDate {
+                        session.scheduledDate = calendar.date(byAdding: .day, value: delta, to: date)
+                    }
+                }
             }
+        }
 
-            if sessionDay < todayStart {
-                session.isMissed = true
-                session.isBlockedByPreviousMiss = false
-                shouldBlock = true
-            } else {
-                session.isMissed = false
-                session.isBlockedByPreviousMiss = false
-            }
+        // ロック概念は廃止（フィールドはスキーマ互換のため残す）
+        for session in sorted {
+            session.isMissed = false
+            session.isBlockedByPreviousMiss = false
         }
 
         try? context?.save()
