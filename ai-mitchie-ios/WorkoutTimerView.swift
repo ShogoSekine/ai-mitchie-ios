@@ -21,7 +21,7 @@ struct WorkoutTimerView: View {
     @State private var stepEnd: Date?          // 現在のステップの終了予定時刻（実時間基準）
     @State private var pauseStart: Date?
     @State private var pausedTotal: TimeInterval = 0
-    @State private var lastShownSecond = -1
+    @State private var tickState = TickState()   // 参照型：更新しても再描画を起こさない
     @State private var showQuitConfirm = false
 
     // howTo シート
@@ -159,26 +159,13 @@ struct WorkoutTimerView: View {
                 }
 
                 // 円形タイマー
-                ZStack {
-                    Circle()
-                        .stroke(lineWidth: 20)
-                        .opacity(0.1)
-                        .foregroundColor(isResting ? .blue : .orange)
-
-                    Circle()
-                        .trim(from: 0, to: CGFloat(timeLeft / max(totalDuration, 1)))
-                        .stroke(style: StrokeStyle(lineWidth: 20, lineCap: .round))
-                        .foregroundColor(isResting ? .blue : .orange)
-                        .rotationEffect(Angle(degrees: -90))
-                        .animation(.linear(duration: 0.25), value: timeLeft)
-
-                    VStack {
-                        Text("\(Int(ceil(timeLeft)))")
-                            .font(.system(size: 80 * scale, weight: .black, design: .rounded))
-                        Text("SECONDS")
-                            .font(.caption).bold()
-                    }
-                }
+                TimerRing(
+                    stepEnd: timerRunning ? stepEnd : nil,
+                    pausedTimeLeft: timeLeft,
+                    totalDuration: totalDuration,
+                    color: isResting ? .blue : .orange,
+                    numberSize: 80 * scale
+                )
                 .frame(width: 240 * scale, height: 240 * scale)
 
                 // Mitchieのメッセージエリア
@@ -292,11 +279,10 @@ struct WorkoutTimerView: View {
             handleStepCompletion()
         }
         guard !isFinished, let end = stepEnd else { return }
-        timeLeft = max(0, end.timeIntervalSince(now))
-
-        let shown = Int(ceil(timeLeft))
-        if shown != lastShownSecond {
-            lastShownSecond = shown
+        // timeLeft（@State）は更新しない：毎tickの全体再描画を避け、表示は TimerRing が担当する
+        let shown = Int(ceil(max(0, end.timeIntervalSince(now))))
+        if shown != tickState.lastShownSecond {
+            tickState.lastShownSecond = shown
             if shown >= 1 && shown <= 3 { cue(.countdown) }
             if shown > 0 && shown % 10 == 0 && !isResting { updateMotivation() }
         }
@@ -378,5 +364,51 @@ struct WorkoutTimerView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             AudioServicesPlaySystemSound(1025)
         }
+    }
+}
+
+
+// MARK: - tick間で共有する可変状態（参照型なので書き込んでも再描画されない）
+private final class TickState {
+    var lastShownSecond = -1
+}
+
+// MARK: - 円形タイマー（残り時間の描画をここに閉じ込める）
+private struct TimerRing: View {
+    let stepEnd: Date?          // 実行中のみ非nil
+    let pausedTimeLeft: Double  // 停止中に表示する残り秒
+    let totalDuration: Double
+    let color: Color
+    let numberSize: CGFloat
+
+    var body: some View {
+        // 実行中は描画のたびに実時間から残りを計算する。一時停止中は更新不要。
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stepEnd == nil)) { context in
+            let left = remaining(at: context.date)
+            ZStack {
+                Circle()
+                    .stroke(lineWidth: 20)
+                    .opacity(0.1)
+                    .foregroundColor(color)
+
+                Circle()
+                    .trim(from: 0, to: CGFloat(left / max(totalDuration, 1)))
+                    .stroke(style: StrokeStyle(lineWidth: 20, lineCap: .round))
+                    .foregroundColor(color)
+                    .rotationEffect(Angle(degrees: -90))
+
+                VStack {
+                    Text("\(Int(ceil(left)))")
+                        .font(.system(size: numberSize, weight: .black, design: .rounded))
+                    Text("SECONDS")
+                        .font(.caption).bold()
+                }
+            }
+        }
+    }
+
+    private func remaining(at date: Date) -> Double {
+        guard let stepEnd else { return pausedTimeLeft }
+        return max(0, min(totalDuration, stepEnd.timeIntervalSince(date)))
     }
 }
