@@ -5,6 +5,7 @@ struct WorkoutCompleteView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
     @Query private var allSessions: [DailySessionModel]
+    @Query private var plans: [WorkoutPlan]
     @Environment(NavigationCoordinator.self) private var coordinator
 
     let session: DailySessionModel
@@ -203,6 +204,13 @@ struct WorkoutCompleteView: View {
         }
 
         try? modelContext.save()
+
+        AnalyticsService.workoutCompleted(
+            dayNumber: session.dayNumber,
+            completedSets: completedSets,
+            durationSeconds: Int(duration)
+        )
+        AnalyticsService.logPlanCompletedIfNeeded(plan: plans.first(where: { $0.isActive }))
     }
 
     /// 前回完了日と今日の間の日がすべてプラン上の休息日なら、連続記録は途切れない

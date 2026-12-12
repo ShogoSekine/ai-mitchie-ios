@@ -178,6 +178,7 @@ struct HomeView: View {
                 .padding(.horizontal)
                 .onAppear {
                     session.markAsCompletedIfRestDay(in: modelContext)
+                    AnalyticsService.logPlanCompletedIfNeeded(plan: plans.first(where: { $0.isActive }))
                 }
 
                 // ダッシュボードへのリンク
@@ -267,6 +268,8 @@ struct HomeView: View {
     private func updateSessionAvailability() {
         guard !sessions.isEmpty else { return }
         sessions.forEach { $0.updateAvailability(in: sessions, context: modelContext) }
+        // 最後の日が休息日などで自動完了した場合も、プラン完走を検出する
+        AnalyticsService.logPlanCompletedIfNeeded(plan: plans.first(where: { $0.isActive }))
     }
 }
 

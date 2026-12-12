@@ -24,6 +24,7 @@ struct ai_mitchie_iosApp: App {
     @State private var coordinator = NavigationCoordinator()
 
     init() {
+        AnalyticsService.configure()
         MobileAds.shared.start(completionHandler: nil)
     }
 

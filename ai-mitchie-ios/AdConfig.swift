@@ -12,6 +12,17 @@ enum AdConfig {
         Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
     }
 
+    /// 計測データの出所（Firebase のユーザープロパティ build_channel に使う）
+    static var channel: String {
+        #if DEBUG
+        return "debug"
+        #elseif targetEnvironment(simulator)
+        return "simulator"
+        #else
+        return isTestFlight ? "testflight" : "appstore"
+        #endif
+    }
+
     static var useTestAds: Bool {
         #if DEBUG || targetEnvironment(simulator)
         return true

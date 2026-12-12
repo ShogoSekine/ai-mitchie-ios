@@ -71,6 +71,7 @@ struct OnboardingView: View {
         )
         modelContext.insert(profile)
         try? modelContext.save()
+        AnalyticsService.onboardingCompleted(goal: selectedGoal.rawValue, level: selectedRank.rawValue)
         hasCompletedOnboarding = true
     }
 }

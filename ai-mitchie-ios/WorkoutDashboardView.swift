@@ -183,6 +183,7 @@ struct WorkoutDashboardView: View {
                 )
                 await MainActor.run {
                     // 生成成功後に旧プランを削除（失敗時は旧プランを残す）
+                    let isRegeneration = !sessions.isEmpty
                     resetPlan()
                     let plan = WorkoutPlan(goal: goal.rawValue, level: level)
                     modelContext.insert(plan)
@@ -209,6 +210,7 @@ struct WorkoutDashboardView: View {
                     }
 
                     try? modelContext.save()
+                    AnalyticsService.planGenerated(goal: goal.rawValue, level: level, isRegeneration: isRegeneration)
                     isGenerating = false
                 }
             } catch {
